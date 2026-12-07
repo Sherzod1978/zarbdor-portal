@@ -614,7 +614,7 @@ export default function Collaboration() {
                               className="text-blue-600 font-bold hover:underline"
                               title="Tahrirlash"
                             >
-                              ✏️ Tahrirlash
+                              ✏️ 
                             </button>
                             <button
                               type="button"

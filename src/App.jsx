@@ -54,7 +54,7 @@ export default function App() {
     },
     winter: { 
       name: 'Qish', 
-      bgGradient: 'from-slate-100 via-sky-100 to-blue-200', 
+      bgGradient: 'from-slate-100 via-sky-100 to-white-200', 
       accentColor: 'text-sky-950', 
       particles: ['❄'] 
     },
