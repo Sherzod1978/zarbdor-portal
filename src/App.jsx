@@ -54,9 +54,9 @@ export default function App() {
     },
     winter: { 
       name: 'Qish', 
-      bgGradient: 'from-slate-100 via-sky-100 to-white-200', 
+      bgGradient: 'from-slate-100 via-sky-100 to-white', 
       accentColor: 'text-sky-950', 
-      particles: ['❄'] 
+      particles: ['❅', '❄\uFE0E', '❅', '❄\uFE0E'] // 1 ta emas, bir nechta kichik oq qor parchalari uchun
     },
     spring: { 
       name: 'Bahor', 
@@ -97,14 +97,14 @@ export default function App() {
           current.particles.map((item, index) => (
             <span
               key={index}
-              className="absolute top-0 select-none animate-fall"
+              className={`absolute top-0 select-none animate-fall ${season === 'winter' ? 'text-white' : ''}`}
               style={{
                 left: `${(index + 1) * 20}%`,
                 animationDuration: '12s',
                 animationIterationCount: 'infinite',
-                fontSize: '1.2rem',
-                filter: 'drop-shadow(0px 2px 3px rgba(0,0,0,0.15))',
-                opacity: 0.6
+                fontSize: season === 'winter' ? '0.8rem' : '1.2rem',
+                filter: 'drop-shadow(0px 1px 2px rgba(0,0,0,0.25))',
+                opacity: season === 'winter' ? 0.9 : 0.6
               }}
             >
               {item}
