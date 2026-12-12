@@ -21,12 +21,19 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-@e6bzs($ft^i!es)1&00d-tvme9%p3-5ne6uh!e=sgebsd7r2t'
+SECRET_KEY = os.environ.get(
+    'DJANGO_SECRET_KEY',
+    'django-insecure-@e6bzs($ft^i!es)1&00d-tvme9%p3-5ne6uh!e=sgebsd7r2t',
+)
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() == 'true'
 
-ALLOWED_HOSTS = ['*']
+allowed_hosts_env = os.environ.get('DJANGO_ALLOWED_HOSTS', '')
+ALLOWED_HOSTS = (
+    [h.strip() for h in allowed_hosts_env.split(',') if h.strip()]
+    if allowed_hosts_env
+    else ['*']
+)
 
 
 # Application definition
@@ -132,7 +139,14 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
-CORS_ALLOW_ALL_ORIGINS = True
+cors_origins_env = os.environ.get('CORS_ALLOWED_ORIGINS', '')
+if cors_origins_env:
+    CORS_ALLOWED_ORIGINS = [
+        o.strip() for o in cors_origins_env.split(',') if o.strip()
+    ]
+    CORS_ALLOW_ALL_ORIGINS = False
+else:
+    CORS_ALLOW_ALL_ORIGINS = True
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
@@ -146,9 +160,22 @@ CLOUDINARY_STORAGE = {
     'SECURE': True,
 }
 
+HAS_CLOUDINARY = bool(
+    os.environ.get('CLOUDINARY_URL')
+    or (
+        CLOUDINARY_STORAGE['CLOUD_NAME']
+        and CLOUDINARY_STORAGE['API_KEY']
+        and CLOUDINARY_STORAGE['API_SECRET']
+    )
+)
+
 STORAGES = {
     'default': {
-        'BACKEND': 'cloudinary_storage.storage.MediaCloudinaryStorage',
+        'BACKEND': (
+            'cloudinary_storage.storage.MediaCloudinaryStorage'
+            if HAS_CLOUDINARY
+            else 'django.core.files.storage.FileSystemStorage'
+        ),
     },
     'staticfiles': {
         'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
@@ -156,3 +183,4 @@ STORAGES = {
 }
 
 MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'

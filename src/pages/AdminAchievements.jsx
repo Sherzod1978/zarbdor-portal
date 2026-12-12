@@ -17,12 +17,17 @@ const INITIAL_FORM = {
   status: 'approved',
 };
 
-function getAuthHeaders(isMultipart = false) {
-  const token =
+function getStoredAccessToken() {
+  return (
     localStorage.getItem('accessToken') ||
     localStorage.getItem('access') ||
     localStorage.getItem('token') ||
-    '';
+    ''
+  );
+}
+
+function getAuthHeaders(isMultipart = false) {
+  const token = getStoredAccessToken();
   const headers = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -42,6 +47,12 @@ export default function AdminAchievements() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
 
+  // JWT admin login holati
+  const [hasToken, setHasToken] = useState(() => Boolean(getStoredAccessToken()));
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
   const loadAchievements = useCallback(async () => {
     setLoading(true);
     try {
@@ -50,7 +61,7 @@ export default function AdminAchievements() {
         headers: getAuthHeaders(false),
       });
       if (!res.ok) {
-        throw new Error(`API xatosi (${res.status}). Admin token bilan tizimga kirganingizni tekshiring.`);
+        throw new Error(`API xatosi (${res.status}). Admin login orqali tizimga kiring.`);
       }
       const data = await res.json();
       setItems(Array.isArray(data) ? data : data.results || []);
@@ -64,6 +75,56 @@ export default function AdminAchievements() {
   useEffect(() => {
     loadAchievements();
   }, [loadAchievements]);
+
+  async function handleJwtLogin(e) {
+    e.preventDefault();
+    if (!username.trim() || !password) {
+      setFeedback({ type: 'error', message: 'Foydalanuvchi nomi va parolni kiriting.' });
+      return;
+    }
+
+    setLoggingIn(true);
+    setFeedback({ type: '', message: '' });
+
+    try {
+      const res = await fetch(`${API_BASE}/api/token/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: username.trim(),
+          password,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.access) {
+        throw new Error(data.detail || 'Login yoki parol noto‘g‘ri.');
+      }
+
+      localStorage.setItem('accessToken', data.access);
+      localStorage.setItem('access', data.access);
+      if (data.refresh) {
+        localStorage.setItem('refreshToken', data.refresh);
+      }
+
+      setHasToken(true);
+      setPassword('');
+      setFeedback({ type: 'success', message: 'JWT token olindi. Endi yutuqlarni saqlashingiz mumkin.' });
+      await loadAchievements();
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message });
+    } finally {
+      setLoggingIn(false);
+    }
+  }
+
+  function handleLogoutToken() {
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('access');
+    localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
+    setHasToken(false);
+    setFeedback({ type: 'success', message: 'Token tozalandi.' });
+  }
 
   function handleChange(e) {
     const { name, value, files } = e.target;
@@ -260,6 +321,55 @@ export default function AdminAchievements() {
         >
           ← Ommaviy reyestrga qaytish
         </Link>
+      </div>
+
+      {/* API JWT Token Login bloki */}
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900">
+              API avtorizatsiya (Django JWT: `/api/token/`)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {hasToken
+                ? 'Brauzerda Bearer token saqlangan. Saqlash, tahrirlash va o‘chirish amallari faol.'
+                : 'Yutuq qo‘shish yoki tahrirlash uchun superuser/admin login-paroli bilan token oling.'}
+            </p>
+          </div>
+
+          <form onSubmit={handleJwtLogin} className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="Admin username"
+              className="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-slate-50 focus:bg-white"
+            />
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Parol"
+              className="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-slate-50 focus:bg-white"
+            />
+            <button
+              type="submit"
+              disabled={loggingIn}
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold transition"
+            >
+              {loggingIn ? 'Kirilmoqda...' : 'Token olish'}
+            </button>
+            {hasToken && (
+              <button
+                type="button"
+                onClick={handleLogoutToken}
+                className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+              >
+                Tokenni tozalash
+              </button>
+            )}
+          </form>
+        </div>
       </div>
 
       {/* Xabar bloki */}
