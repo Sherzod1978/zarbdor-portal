@@ -10,6 +10,7 @@ import Achievements from './pages/Achievements';
 import Graduates from './pages/Graduates';
 import Contact from './pages/Contact';
 import AdminPanel from './pages/AdminPanel';
+import AdminAchievements from './pages/AdminAchievements';
 
 function getActiveThemeKey(now = new Date()) {
   const month = now.getMonth() + 1; // 1..12
@@ -296,6 +297,7 @@ export default function App() {
 
           {/* Admin panel faqat yashirin /admin manzili orqali ishlaydi */}
           <Route path="/admin" element={<AdminPanel onBackToSite={() => (window.location.href = '/')} />} />
+          <Route path="/admin/achievements" element={<AdminAchievements />} />
         </Routes>
       </main>
 

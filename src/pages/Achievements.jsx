@@ -1,299 +1,306 @@
-import React, { useState, useEffect } from 'react';
-import { db } from '../firebase';
-import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+
+const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
 export default function Achievements() {
-  const defaultPlaceholder = 'https://images.unsplash.com/photo-1579389083078-4e7018379f7e?auto=format&fit=crop&w=600&q=80';
+  const [items, setItems] = useState([]);
+  const [stats, setStats] = useState({ total: 0, students: 0, teachers: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const [achievements, setAchievements] = useState([]);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [showAdminLogin, setShowAdminLogin] = useState(false);
-  const [adminPass, setAdminPass] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState('all'); // 'all' | 'student' | 'teacher'
+  const [searchTerm, setSearchTerm] = useState('');
+  const [yearFilter, setYearFilter] = useState('all');
 
-  const [studentName, setStudentName] = useState('');
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('Olimpiada');
-  const [uploadedImage, setUploadedImage] = useState('');
-
-  // 1. Firebase'dan yutuqlarni real vaqt rejimida (onSnapshot) o'qib olish
-  useEffect(() => {
-    const docRef = doc(db, "portal", "schoolData");
-    const unsubscribe = onSnapshot(docRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        if (data.achievements && data.achievements.length > 0) {
-          setAchievements(data.achievements);
-        } else {
-          // Boshlang'ich namunaviy yutuqlar
-          const initialAchievements = [
-            {
-              id: 1,
-              studentName: 'Mamatqulov Temur',
-              title: 'Informatika fanidan Respublika Olimpiadasi 1-o\'rin',
-              category: 'Olimpiada',
-              date: '2026-05-10',
-              image: defaultPlaceholder
-            },
-            {
-              id: 2,
-              studentName: 'Qarşıboyeva Mubına',
-              title: 'IELTS 9.0 Xalqaro tillar sertifikati',
-              category: 'Sertifikat',
-              date: '2026-08-15',
-              image: 'https://images.unsplash.com/photo-1589330694653-ded6df03f754?auto=format&fit=crop&w=600&q=80'
-            }
-          ];
-          setAchievements(initialAchievements);
-        }
-      }
-    }, (error) => {
-      console.error("Firestore tinglashda xatolik:", error);
-    });
-
-    return () => unsubscribe();
+  const fetchStats = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/achievements/stats/`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setStats({
+        total: data.total ?? 0,
+        students: data.students ?? 0,
+        teachers: data.teachers ?? 0,
+      });
+    } catch {
+      // Statistika yuklanmasa, ro'yxat asosida hisoblashga o'tamiz
+    }
   }, []);
 
-  // 2. Firebase'ga ma'lumotlarni saqlash funksiyasi
-  const saveToFirebase = async (updatedAchievements) => {
+  const fetchAchievements = useCallback(async () => {
+    setLoading(true);
+    setError('');
     try {
-      const docRef = doc(db, "portal", "schoolData");
-      const docSnap = await getDoc(docRef);
-      const existingData = docSnap.exists() ? docSnap.data() : {};
+      const params = new URLSearchParams();
+      if (ownerFilter !== 'all') {
+        params.set('owner_type', ownerFilter);
+      }
+      if (searchTerm.trim()) {
+        params.set('search', searchTerm.trim());
+      }
 
-      await setDoc(docRef, {
-        ...existingData,
-        achievements: updatedAchievements
-      });
-      console.log("Yutuqlar Firebase'ga muvaffaqiyatli saqlandi!");
+      const queryString = params.toString();
+      const url = `${API_BASE}/api/achievements/${queryString ? `?${queryString}` : ''}`;
+
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`Yutuqlarni yuklashda xatolik (${res.status}). Backend ishlayotganini tekshiring.`);
+      }
+
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : data.results || [];
+      setItems(list);
     } catch (err) {
-      console.error("Firebase'ga saqlashda xatolik:", err);
+      setError(err.message || 'Server bilan bog‘lanib bo‘lmadi.');
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [ownerFilter, searchTerm]);
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setUploadedImage(reader.result);
-      };
-      reader.readAsDataURL(file);
+  useEffect(() => {
+    fetchStats();
+  }, [fetchStats]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchAchievements();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [fetchAchievements]);
+
+  const availableYears = useMemo(() => {
+    const years = new Set();
+    items.forEach((item) => {
+      if (item.awarded_date) {
+        const y = String(item.awarded_date).slice(0, 4);
+        if (/^\d{4}$/.test(y)) years.add(y);
+      }
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    return items.filter((item) => {
+      if (yearFilter !== 'all') {
+        const itemYear = item.awarded_date ? String(item.awarded_date).slice(0, 4) : '';
+        if (itemYear !== yearFilter) return false;
+      }
+      return true;
+    });
+  }, [items, yearFilter]);
+
+  const displayStats = useMemo(() => {
+    if (stats.total > 0 || stats.students > 0 || stats.teachers > 0) {
+      return stats;
     }
-  };
-
-  const handleAdminLogin = (e) => {
-    e.preventDefault();
-    if (adminPass === 'admin2026') {
-      setIsAdmin(true);
-      setShowAdminLogin(false);
-      setAdminPass('');
-    } else {
-      alert('Admin paroli xato!');
-    }
-  };
-
-  const handleAdd = (e) => {
-    e.preventDefault();
-    if (!studentName || !title) return;
-
-    if (!uploadedImage) {
-      alert('Iltimos, kompyuteringizdan sertifikat rasmini tanlang!');
-      return;
-    }
-
-    const newItem = {
-      id: Date.now(),
-      studentName,
-      title,
-      category,
-      date: new Date().toISOString().split('T')[0],
-      image: uploadedImage
+    const studentsCount = items.filter((i) => i.owner_type === 'student').length;
+    const teachersCount = items.filter((i) => i.owner_type === 'teacher').length;
+    return {
+      total: items.length,
+      students: studentsCount,
+      teachers: teachersCount,
     };
-
-    const updatedAchievements = [newItem, ...achievements];
-    setAchievements(updatedAchievements);
-    saveToFirebase(updatedAchievements); // <-- Firebase'ga saqlash
-
-    setStudentName('');
-    setTitle('');
-    setUploadedImage('');
-    e.target.reset();
-    alert('Sertifikat muvaffaqiyatli joylashtirildi!');
-  };
-
-  const handleDelete = (id) => {
-    if (window.confirm('Haqiqatan ham ushbu sertifikatni o\'chirmoqchimisiz?')) {
-      const updatedAchievements = achievements.filter(item => item.id !== id);
-      setAchievements(updatedAchievements);
-      saveToFirebase(updatedAchievements); // <-- Firebase'ga saqlash
-    }
-  };
+  }, [stats, items]);
 
   return (
-    <div className="max-w-[1400px] mx-auto px-6 py-12">
-      
-      {/* Sarlavha va Admin tugmasi */}
-      <div className="bg-white/90 backdrop-blur-md rounded-3xl p-8 shadow-xl border border-gray-200 mb-8 flex flex-wrap justify-between items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-black text-gray-900 mb-2">🏆 O'quvchilarimiz yutuqlari</h1>
-          <p className="text-gray-600">Maktabimiz o'quvchilarining olimpiadalarda va xalqaro sertifikatlarda erishgan natijalari.</p>
-        </div>
-        
-        {!isAdmin ? (
-          <button 
-            onClick={() => setShowAdminLogin(true)}
-            className="px-5 py-2.5 bg-gray-900 text-white font-bold rounded-xl text-sm hover:bg-gray-800 transition"
-          >
-            ⚙️ Admin Boshqaruvi
-          </button>
-        ) : (
-          <button 
-            onClick={() => setIsAdmin(false)}
-            className="px-5 py-2.5 bg-red-600 text-white font-bold rounded-xl text-sm hover:bg-red-700 transition"
-          >
-            🚪 Admin rejimidan chiqish
-          </button>
-        )}
-      </div>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+      {/* Yuqori sarlavha va statistika */}
+      <div className="bg-white/95 rounded-2xl shadow-md border border-slate-200 p-6 sm:p-8">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <span className="inline-block text-xs font-extrabold uppercase tracking-wider text-orange-700 bg-orange-50 border border-orange-200 px-3 py-1 rounded-full">
+              Elektron yutuqlar reyestri
+            </span>
+            <h1 className="text-2xl sm:text-4xl font-black text-slate-900 mt-2">
+              Maktab yutuqlari
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 mt-1">
+              O‘quvchilar va o‘qituvchilarning tasdiqlangan sertifikat, diplom, olimpiada va tanlov natijalari.
+            </p>
+          </div>
 
-      {/* Admin Login Modali */}
-      {showAdminLogin && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white p-6 rounded-2xl max-w-sm w-full shadow-2xl">
-            <h3 className="text-xl font-bold mb-4 text-gray-900">Admin tizimiga kirish</h3>
-            <form onSubmit={handleAdminLogin} className="space-y-4">
-              <input
-                type="password"
-                placeholder="Admin parolini kiriting..."
-                value={adminPass}
-                onChange={(e) => setAdminPass(e.target.value)}
-                className="w-full px-4 py-2 bg-gray-100 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
-              />
-              <div className="text-xs text-gray-500">Parol: <span className="font-bold">admin2026</span></div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAdminLogin(false)}
-                  className="px-4 py-2 bg-gray-200 text-gray-700 font-bold rounded-xl text-xs"
-                >
-                  Bekor qilish
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-orange-600 text-white font-bold rounded-xl text-xs hover:bg-orange-700"
-                >
-                  Kirish
-                </button>
-              </div>
-            </form>
+          <Link
+            to="/admin/achievements"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition shrink-0"
+          >
+            ⚙️ Admin boshqaruvi
+          </Link>
+        </div>
+
+        {/* Statistika kartochkalari */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4">
+            <div className="text-xs font-bold uppercase text-slate-500">Jami tasdiqlangan</div>
+            <div className="text-2xl font-black text-slate-900 mt-1">{displayStats.total}</div>
+          </div>
+          <div className="rounded-xl bg-orange-50/70 border border-orange-200/70 p-4">
+            <div className="text-xs font-bold uppercase text-orange-700">O‘quvchilar yutuqlari</div>
+            <div className="text-2xl font-black text-orange-900 mt-1">{displayStats.students}</div>
+          </div>
+          <div className="rounded-xl bg-sky-50/70 border border-sky-200/70 p-4">
+            <div className="text-xs font-bold uppercase text-sky-700">O‘qituvchilar yutuqlari</div>
+            <div className="text-2xl font-black text-sky-900 mt-1">{displayStats.teachers}</div>
           </div>
         </div>
-      )}
+      </div>
 
-      {/* Admin Panel */}
-      {isAdmin && (
-        <div className="bg-orange-50 border-2 border-orange-200 p-6 rounded-3xl mb-10 shadow-lg">
-          <h2 className="text-xl font-black text-orange-900 mb-4 flex items-center gap-2">
-            <span>➕</span> Yangi Yutuq/Sertifikat Qo'shish (Admin Panel)
-          </h2>
-          <form onSubmit={handleAdd} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">O'quvchi F.I.Sh</label>
-                <input
-                  type="text"
-                  placeholder="Masalan: Amanov Sherzod"
-                  value={studentName}
-                  onChange={(e) => setStudentName(e.target.value)}
-                  required
-                  className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-orange-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Yutuq / Sertifikat nomi</label>
-                <input
-                  type="text"
-                  placeholder="Masalan: IELTS 7.0 / IT Sertifikat"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  required
-                  className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-orange-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Kategoriya</label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-orange-500 focus:outline-none"
-                >
-                  <option value="Olimpiada">Olimpiada</option>
-                  <option value="Sertifikat">Fan Sertifikati (IELTS, CEFR, IT)</option>
-                  <option value="Sport">Sport / Boshqa</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <label className="block text-xs font-bold text-gray-700 mb-1">Sertifikat faylini tanlang (JPG, PNG)</label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFileUpload}
-                required
-                className="w-full p-2 bg-white border border-gray-300 rounded-xl text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-orange-600 file:text-white hover:file:bg-orange-700 cursor-pointer"
-              />
-            </div>
-
+      {/* Filtr va qidiruv paneli */}
+      <div className="bg-white/95 rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-wrap gap-2">
+          {[
+            { key: 'all', label: 'Barchasi' },
+            { key: 'student', label: '🎓 O‘quvchilar' },
+            { key: 'teacher', label: '👨‍🏫 O‘qituvchilar' },
+          ].map((tab) => (
             <button
-              type="submit"
-              className="w-full py-3 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl shadow-md shadow-orange-500/30 transition mt-2"
+              key={tab.key}
+              type="button"
+              onClick={() => setOwnerFilter(tab.key)}
+              className={`px-4 py-2 rounded-xl text-sm font-bold transition ${
+                ownerFilter === tab.key
+                  ? 'bg-orange-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
             >
-              Sertifikatni Saytga Joylash
+              {tab.label}
             </button>
-          </form>
+          ))}
         </div>
-      )}
 
-      {/* Sertifikatlar Ro'yxati */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-        {achievements.map((item) => (
-          <div key={item.id} className="bg-white/90 backdrop-blur-md rounded-3xl overflow-hidden shadow-xl border border-gray-200 flex flex-col justify-between transition hover:-translate-y-1">
-            <div>
-              <div className="relative h-64 bg-gray-50 overflow-hidden flex items-center justify-center p-2">
-                <img 
-                  src={item.image} 
-                  alt={item.title} 
-                  onError={(e) => { e.target.onerror = null; e.target.src = defaultPlaceholder; }} 
-                  className="w-full h-full object-contain rounded-xl"
-                />
-                <span className="absolute top-3 right-3 bg-orange-600 text-white text-xs font-black px-3 py-1 rounded-full shadow-md z-10">
-                  {item.category}
-                </span>
-              </div>
-              <div className="p-6">
-                <h3 className="text-lg font-black text-gray-900 mb-1">{item.studentName}</h3>
-                <p className="text-sm font-semibold text-orange-600 mb-3">{item.title}</p>
-                <span className="text-xs text-gray-400">Sana: {item.date}</span>
-              </div>
-            </div>
+        <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+          {availableYears.length > 0 && (
+            <select
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500"
+            >
+              <option value="all">Barcha yillar</option>
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}-yil
+                </option>
+              ))}
+            </select>
+          )}
 
-            {isAdmin && (
-              <div className="p-4 border-t border-gray-100 bg-red-50 text-right">
-                <button
-                  onClick={() => handleDelete(item.id)}
-                  className="px-3 py-1.5 bg-red-600 text-white text-xs font-bold rounded-lg hover:bg-red-700 transition"
-                >
-                  🗑 O'chirish
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Ism, yutuq, fan yoki tashkilot bo‘yicha qidirish..."
+            className="w-full sm:w-80 px-4 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
+          />
+        </div>
       </div>
 
+      {/* Holat xabarlari yoki yutuqlar kartochkalari */}
+      {error ? (
+        <div className="bg-red-50 border border-red-200 text-red-800 rounded-2xl p-5 text-sm font-semibold">
+          {error}
+        </div>
+      ) : loading ? (
+        <div className="bg-white/90 rounded-2xl border border-slate-200 p-10 text-center text-sm font-semibold text-slate-500">
+          Yutuqlar bazadan yuklanmoqda...
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="bg-white/90 rounded-2xl border border-slate-200 p-10 text-center text-sm font-semibold text-slate-500">
+          Tanlangan filtr bo‘yicha tasdiqlangan yutuqlar topilmadi.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredItems.map((item) => {
+            const hasUrl = Boolean(item.verification_url && item.verification_url.trim());
+            const hasFile = Boolean(item.file_url);
+
+            return (
+              <article
+                key={item.id}
+                className="bg-white rounded-2xl shadow-sm hover:shadow-md border border-slate-200 p-5 flex flex-col justify-between transition"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-xs font-extrabold px-2.5 py-1 rounded-full ${
+                        item.owner_type === 'teacher'
+                          ? 'bg-sky-100 text-sky-800'
+                          : 'bg-orange-100 text-orange-800'
+                      }`}
+                    >
+                      {item.owner_type === 'teacher' ? 'O‘qituvchi' : 'O‘quvchi'}
+                    </span>
+                    {item.awarded_date && (
+                      <span className="text-xs font-semibold text-slate-500">
+                        {item.awarded_date}
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <h2 className="text-base font-black text-slate-900 leading-snug">
+                      {item.title}
+                    </h2>
+                    <p className="text-sm font-bold text-slate-700 mt-1">{item.full_name}</p>
+                  </div>
+
+                  {(item.subject || item.result || item.organization) && (
+                    <div className="text-xs text-slate-600 space-y-1 pt-1 border-t border-slate-100">
+                      {item.subject && (
+                        <div>
+                          <span className="font-bold text-slate-700">Fan / yo‘nalish:</span>{' '}
+                          {item.subject}
+                        </div>
+                      )}
+                      {item.result && (
+                        <div>
+                          <span className="font-bold text-slate-700">Natija:</span> {item.result}
+                        </div>
+                      )}
+                      {item.organization && (
+                        <div>
+                          <span className="font-bold text-slate-700">Tashkilot:</span>{' '}
+                          {item.organization}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {item.note && (
+                    <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                      {item.note}
+                    </p>
+                  )}
+                </div>
+
+                {/* Tasdiqlash manbasi: 1-o'rinda havola, 2-o'rinda fayl */}
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                  {hasUrl ? (
+                    <a
+                      href={item.verification_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-extrabold text-orange-700 hover:text-orange-800 hover:underline"
+                    >
+                      🔗 Havolani ochish ↗
+                    </a>
+                  ) : hasFile ? (
+                    <a
+                      href={item.file_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-extrabold text-sky-700 hover:text-sky-800 hover:underline"
+                    >
+                      {item.file_type === 'pdf' ? '📄 PDF hujjatni ko‘rish ↗' : '🖼️ Sertifikat rasmini ko‘rish ↗'}
+                    </a>
+                  ) : (
+                    <span className="text-xs text-slate-400 italic">Manba biriktirilmagan</span>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
