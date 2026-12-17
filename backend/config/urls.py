@@ -16,6 +16,9 @@ urlpatterns = [
     # Parolni o'zgartirish API
     path('api/change-password/', ChangePasswordView.as_view(), name='change_password'),
 
+    # Murojaatlar API
+    path('', include('contact.urls')),
+
     # Yutuqlar reyestri API
     path('', include('achievements.urls')),
 ]

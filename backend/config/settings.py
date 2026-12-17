@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     'achievements',
     'cloudinary_storage',
     'cloudinary',
+    'contact',
 ]
 
 MIDDLEWARE = [
