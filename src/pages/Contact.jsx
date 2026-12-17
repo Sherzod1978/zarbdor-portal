@@ -14,7 +14,7 @@ export default function Contact({ currentSeason }) {
   const [loading, setLoading] = useState(false);
 
   // TELEGRAM BOT SOZLAMALARI
-  const TELEGRAM_BOT_TOKEN = '9038809843:AAGOCnTgQMtxqoO0RfTKZ01hNGhi0DGZodc'; 
+  const TELEGRAM_BOT_TOKEN = '9217421772:AAFw5AzeExxAe6P7CtGX1UtLLHR9Tgl3isI'; 
   const TELEGRAM_CHAT_ID = '1024073475';
 
   const handleSubmit = async (e) => {
